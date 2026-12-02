@@ -15,9 +15,12 @@ docker compose up --build
 
 The frontend is available at `http://localhost:5173`; the API is available at
 `http://localhost:8000` and OpenAPI docs are at `http://localhost:8000/docs`.
-Compose defaults are for local development only.
-Override them with environment variables or a local `.env` file; `.env.example`
-lists the supported variables.
+Compose starts PostgreSQL and Redis first, then the backend waits for both
+healthchecks, applies Alembic migrations in its entrypoint, and starts FastAPI.
+The worker and frontend start after the backend healthcheck passes. Compose
+defaults are for local development only; override them with environment
+variables or a local `.env` file. `.env.example` lists the supported variables
+and contains a local-only placeholder password, not a production secret.
 
 Run backend tests and lint:
 
@@ -67,7 +70,7 @@ in `processing`.
   is made visible as `failed`; a transactional outbox is deferred for this
   single-process test assignment.
 - The frontend proxies `/api` to FastAPI through Vite. In Compose, the proxy
-  targets the `api` service; local Vite development defaults to
-  `http://127.0.0.1:8000`.
+  targets the `backend` service on the Compose network; local Vite development
+  defaults to `http://localhost:8000`.
 - No production authentication, manual retry endpoint, CI, metrics, or external
   processing integration is included.

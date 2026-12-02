@@ -3,61 +3,78 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-request_queue}
-      POSTGRES_USER: ${POSTGRES_USER:-app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_USER: ${POSTGRES_USER:-rq_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    networks:
+      - app_network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-request_queue}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 5s
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
   redis:
     image: redis:7-alpine
+    networks:
+      - app_network
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 3s
 
-  migrate:
+  backend:
     build:
       context: ./backend
-    command: ["alembic", "upgrade", "head"]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-request_queue}
-    depends_on:
-      db:
-        condition: service_healthy
-
-  api:
-    build:
-      context: ./backend
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-request_queue}
+      POSTGRES_DB: ${POSTGRES_DB:-request_queue}
+      POSTGRES_USER: ${POSTGRES_USER:-rq_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_HOST: db
       REDIS_URL: redis://redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
       - "8000:8000"
+    networks:
+      - app_network
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=2).close()",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   worker:
     build:
       context: ./backend
     command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO"]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-request_queue}
+      POSTGRES_DB: ${POSTGRES_DB:-request_queue}
+      POSTGRES_USER: ${POSTGRES_USER:-rq_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_HOST: db
       REDIS_URL: redis://redis:6379/0
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - app_network
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
@@ -66,11 +83,18 @@ services:
       context: ./frontend
     environment:
       VITE_API_BASE_URL: /api
-      VITE_PROXY_TARGET: http://api:8000
+      VITE_PROXY_TARGET: http://backend:8000
     ports:
       - "5173:5173"
+    networks:
+      - app_network
     depends_on:
-      - api
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
+
+networks:
+  app_network:
+    driver: bridge

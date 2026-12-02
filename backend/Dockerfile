@@ -8,7 +8,8 @@ COPY pyproject.toml .
 COPY app ./app
 COPY alembic.ini .
 COPY alembic ./alembic
-RUN pip install --no-cache-dir .
+COPY entrypoint.sh .
+RUN pip install --no-cache-dir . && chmod +x /app/entrypoint.sh
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/app/entrypoint.sh"]

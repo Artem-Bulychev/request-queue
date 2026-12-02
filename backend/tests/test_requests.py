@@ -4,6 +4,7 @@ import pytest
 from celery.exceptions import Retry
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.errors import InvalidStatusTransition
 from app.models.request import Request, RequestStatus
 from app.repositories.request_repository import RequestRepository
@@ -33,6 +34,18 @@ def test_invalid_status_transition_returns_conflict(db_session: Session) -> None
 
     with pytest.raises(InvalidStatusTransition):
         RequestService(db_session).transition(request, RequestStatus.DONE)
+
+
+def test_database_url_escapes_password_from_environment() -> None:
+    settings = Settings(
+        postgres_user="queue-user",
+        postgres_password="p@ss:/word",
+        postgres_host="db",
+    )
+
+    assert settings.sqlalchemy_database_url == (
+        "postgresql+psycopg://queue-user:p%40ss%3A%2Fword@db:5432/request_queue"
+    )
 
 
 def test_worker_marks_request_failed_after_final_error(
