@@ -1,0 +1,57 @@
+# Request Queue
+
+Backend for the asynchronous request queue. This stage includes the FastAPI API,
+PostgreSQL persistence, Alembic migration, and Celery worker. The frontend is not
+included yet.
+
+## Run
+
+Docker Compose starts PostgreSQL, Redis, applies migrations, and starts the API
+and worker:
+
+```bash
+docker compose up --build
+```
+
+The API is available at `http://localhost:8000`; OpenAPI docs are at
+`http://localhost:8000/docs`. Compose defaults are for local development only.
+Override them with environment variables or a local `.env` file; `.env.example`
+lists the supported variables.
+
+Run backend tests and lint:
+
+```bash
+cd backend
+python -m pip install -e '.[dev]'
+python -m pytest
+python -m ruff check app tests alembic
+```
+
+## API
+
+- `POST /api/requests` creates an item with `title` and `description`.
+- `GET /api/requests?status=queued&limit=20&offset=0` returns a page, newest
+  first.
+- `GET /api/requests/{id}` returns one item.
+
+Creation persists the item before publishing a Celery task. If enqueueing fails,
+the item is returned as `failed` with the error recorded. The worker claims a
+queued item atomically, simulates processing for two seconds, then marks it
+`done`. Failures retry up to three times with exponential backoff; exhausted
+attempts become `failed`. Late acknowledgements and Redis redelivery allow a
+worker-lost task to reclaim an item left in `processing`.
+
+## Decisions and limitations
+
+- PostgreSQL is the source of truth; Redis is only the Celery broker.
+- The composite `(status, created_at)` index supports status filtering and
+  descending timestamp scans via a backward B-tree scan. Listing uses a separate
+  count query and one page query; there are no related collections or N+1 loads.
+- Task delivery is at-least-once. The atomic status claim prevents duplicate
+  processing under ordinary duplicate delivery; external side effects would
+  need their own idempotency key.
+- Persistence and Redis publication are not one transaction. A failed publish
+  is made visible as `failed`; a transactional outbox is deferred for this
+  single-process test assignment.
+- No production authentication, manual retry endpoint, frontend, CI, metrics,
+  or external processing integration is included in this backend stage.
