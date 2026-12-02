@@ -37,9 +37,10 @@ python -m ruff check app tests alembic
 Creation persists the item before publishing a Celery task. If enqueueing fails,
 the item is returned as `failed` with the error recorded. The worker claims a
 queued item atomically, simulates processing for two seconds, then marks it
-`done`. Failures retry up to three times with exponential backoff; exhausted
-attempts become `failed`. Late acknowledgements and Redis redelivery allow a
-worker-lost task to reclaim an item left in `processing`.
+`done` (the delay is randomly chosen from two to five seconds). Failures retry
+up to three times with exponential backoff; exhausted attempts become `failed`.
+Late acknowledgements and Redis redelivery (60-second visibility timeout) allow
+a worker-lost task to reclaim an item left in `processing`.
 
 ## Decisions and limitations
 
@@ -48,8 +49,10 @@ worker-lost task to reclaim an item left in `processing`.
   descending timestamp scans via a backward B-tree scan. Listing uses a separate
   count query and one page query; there are no related collections or N+1 loads.
 - Task delivery is at-least-once. The atomic status claim prevents duplicate
-  processing under ordinary duplicate delivery; external side effects would
-  need their own idempotency key.
+  processing under ordinary duplicate delivery: PostgreSQL serializes
+  conditional updates to the same row, and only the task changing `queued` to
+  `processing` may proceed. External side effects would need their own
+  idempotency key.
 - Persistence and Redis publication are not one transaction. A failed publish
   is made visible as `failed`; a transactional outbox is deferred for this
   single-process test assignment.

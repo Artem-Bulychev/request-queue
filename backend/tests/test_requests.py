@@ -1,6 +1,7 @@
 import uuid
 
 import pytest
+from celery.exceptions import Retry
 from sqlalchemy.orm import Session
 
 from app.core.errors import InvalidStatusTransition
@@ -12,6 +13,17 @@ from app.worker import tasks
 
 def fail_processing(_: float) -> None:
     raise RuntimeError("boom")
+
+
+def run_worker_task(request_id: str, *, retries: int = 0, redelivered: bool = False) -> None:
+    tasks.process_request.push_request(
+        retries=retries,
+        delivery_info={"redelivered": redelivered},
+    )
+    try:
+        tasks.process_request.run(request_id)
+    finally:
+        tasks.process_request.pop_request()
 
 
 def test_invalid_status_transition_returns_conflict(db_session: Session) -> None:
@@ -34,16 +46,82 @@ def test_worker_marks_request_failed_after_final_error(
     monkeypatch.setattr(tasks, "SessionLocal", lambda: db_session)
     monkeypatch.setattr(tasks.time, "sleep", fail_processing)
 
-    tasks.process_request.push_request(retries=tasks.process_request.max_retries)
-    try:
-        tasks.process_request.run(request_id)
-    finally:
-        tasks.process_request.pop_request()
+    run_worker_task(request_id, retries=tasks.process_request.max_retries)
 
     saved_request = db_session.get(Request, uuid.UUID(request_id))
     assert saved_request is not None
     assert saved_request.status == RequestStatus.FAILED
     assert saved_request.error_message == "boom"
+
+
+def test_worker_processes_queued_request_and_skips_duplicate(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = Request(title="Help", description="Need help", status=RequestStatus.QUEUED)
+    db_session.add(request)
+    db_session.commit()
+    request_id = str(request.id)
+    processing_calls = 0
+
+    def fake_processing(_: float) -> None:
+        nonlocal processing_calls
+        processing_calls += 1
+
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(tasks.time, "sleep", fake_processing)
+
+    run_worker_task(request_id)
+    run_worker_task(request_id)
+
+    saved_request = db_session.get(Request, request.id)
+    assert saved_request is not None
+    assert saved_request.status == RequestStatus.DONE
+    assert processing_calls == 1
+
+
+def test_worker_retries_processing_error_then_marks_failed(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = Request(title="Help", description="Need help", status=RequestStatus.QUEUED)
+    db_session.add(request)
+    db_session.commit()
+    request_id = str(request.id)
+    retry_delays: list[int] = []
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(tasks.time, "sleep", fail_processing)
+
+    def record_retry(*, exc: Exception, countdown: int) -> None:
+        retry_delays.append(countdown)
+        raise Retry(exc=exc)
+
+    monkeypatch.setattr(tasks.process_request, "retry", record_retry)
+
+    with pytest.raises(Retry):
+        run_worker_task(request_id, retries=0)
+
+    saved_request = db_session.get(Request, request.id)
+    assert saved_request is not None
+    assert saved_request.status == RequestStatus.QUEUED
+    assert saved_request.error_message == "boom"
+    assert retry_delays == [1]
+
+    with pytest.raises(Retry):
+        run_worker_task(request_id, retries=1)
+
+    saved_request = db_session.get(Request, request.id)
+    assert saved_request is not None
+    assert saved_request.status == RequestStatus.QUEUED
+    assert retry_delays == [1, 2]
+
+    run_worker_task(request_id, retries=tasks.process_request.max_retries)
+    saved_request = db_session.get(Request, request.id)
+    assert saved_request is not None
+    assert saved_request.status == RequestStatus.FAILED
+    assert saved_request.error_message == "boom"
+    assert retry_delays == [1, 2]
+
+    run_worker_task(request_id)
+    assert retry_delays == [1, 2]
 
 
 def test_repository_only_reclaims_processing_request_on_redelivery(db_session: Session) -> None:

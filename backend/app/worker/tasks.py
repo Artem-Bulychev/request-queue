@@ -1,4 +1,5 @@
 import logging
+import random
 import time
 import uuid
 
@@ -23,7 +24,7 @@ def process_request(self, request_id: str) -> None:
             return
 
         try:
-            time.sleep(2)
+            time.sleep(random.uniform(2, 5))
         except Exception as exc:
             service = RequestService(db)
             if self.request.retries >= self.max_retries:
