@@ -1,20 +1,21 @@
 # Request Queue
 
-Backend for the asynchronous request queue. This stage includes the FastAPI API,
-PostgreSQL persistence, Alembic migration, and Celery worker. The frontend is not
-included yet.
+Fullstack application for the asynchronous request queue. It includes a Vue 3
+frontend, FastAPI API, PostgreSQL persistence, Alembic migration, and Celery
+worker.
 
 ## Run
 
-Docker Compose starts PostgreSQL, Redis, applies migrations, and starts the API
-and worker:
+Docker Compose starts PostgreSQL, Redis, applies migrations, and starts the API,
+worker, and frontend:
 
 ```bash
 docker compose up --build
 ```
 
-The API is available at `http://localhost:8000`; OpenAPI docs are at
-`http://localhost:8000/docs`. Compose defaults are for local development only.
+The frontend is available at `http://localhost:5173`; the API is available at
+`http://localhost:8000` and OpenAPI docs are at `http://localhost:8000/docs`.
+Compose defaults are for local development only.
 Override them with environment variables or a local `.env` file; `.env.example`
 lists the supported variables.
 
@@ -27,6 +28,15 @@ python -m pytest
 python -m ruff check app tests alembic
 ```
 
+Run frontend checks:
+
+```bash
+cd frontend
+npm ci
+npm test
+npm run build
+```
+
 ## API
 
 - `POST /api/requests` creates an item with `title` and `description`.
@@ -36,11 +46,11 @@ python -m ruff check app tests alembic
 
 Creation persists the item before publishing a Celery task. If enqueueing fails,
 the item is returned as `failed` with the error recorded. The worker claims a
-queued item atomically, simulates processing for two seconds, then marks it
-`done` (the delay is randomly chosen from two to five seconds). Failures retry
-up to three times with exponential backoff; exhausted attempts become `failed`.
-Late acknowledgements and Redis redelivery (60-second visibility timeout) allow
-a worker-lost task to reclaim an item left in `processing`.
+queued item atomically, simulates processing for two to five seconds, then marks
+it `done`. Failures retry up to three times with exponential backoff; exhausted
+attempts become `failed`. Late acknowledgements and Redis redelivery
+(60-second visibility timeout) allow a worker-lost task to reclaim an item left
+in `processing`.
 
 ## Decisions and limitations
 
@@ -56,5 +66,8 @@ a worker-lost task to reclaim an item left in `processing`.
 - Persistence and Redis publication are not one transaction. A failed publish
   is made visible as `failed`; a transactional outbox is deferred for this
   single-process test assignment.
-- No production authentication, manual retry endpoint, frontend, CI, metrics,
-  or external processing integration is included in this backend stage.
+- The frontend proxies `/api` to FastAPI through Vite. In Compose, the proxy
+  targets the `api` service; local Vite development defaults to
+  `http://127.0.0.1:8000`.
+- No production authentication, manual retry endpoint, CI, metrics, or external
+  processing integration is included.
