@@ -45,6 +45,28 @@ def upgrade() -> None:
         ["status", "created_at"],
         unique=False,
     )
+    op.execute(
+        sa.text(
+            """
+            INSERT INTO requests (id, title, description, status, error_message)
+            VALUES
+                (
+                    '6a20a1b3-2a7f-4efb-9e21-0098a12c3c01',
+                    'Пример: вопрос по оплате',
+                    'Подскажите, когда будет доступен счёт за текущий месяц.',
+                    'done',
+                    NULL
+                ),
+                (
+                    '6a20a1b3-2a7f-4efb-9e21-0098a12c3c02',
+                    'Пример: ошибка импорта',
+                    'При загрузке файла появляется ошибка формата.',
+                    'failed',
+                    'Пример ошибки обработки'
+                )
+            """
+        )
+    )
 
 
 def downgrade() -> None:

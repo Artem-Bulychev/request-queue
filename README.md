@@ -1,76 +1,218 @@
-# Request Queue
+# Очередь обращений
 
-Fullstack application for the asynchronous request queue. It includes a Vue 3
-frontend, FastAPI API, PostgreSQL persistence, Alembic migration, and Celery
-worker.
+Fullstack-сервис для создания обращений и асинхронного отображения результата
+их обработки.
 
-## Run
+## Стек и выбор
 
-Docker Compose starts PostgreSQL, Redis, applies migrations, and starts the API,
-worker, and frontend:
+- **Backend:** Python 3.12+, FastAPI, Pydantic, SQLAlchemy 2.0, Alembic.
+- **Хранилище:** PostgreSQL — реляционная модель с транзакциями, UUID и
+  индексом для фильтра по статусу и сортировки.
+- **Фоновые задачи:** Celery + Redis — отдельный worker, повторные задачи и
+  ограниченные retry с backoff.
+- **Frontend:** Vue 3 Composition API, TypeScript, Vite, Pinia, Vue Router,
+  Axios и адаптивный CSS.
+- **Проверки:** Pytest, Vitest, Ruff, TypeScript (`vue-tsc`).
+
+FastAPI выбран за типизированные REST-контракты и OpenAPI из схем, Vue 3 —
+за небольшой интерфейс без лишнего клиентского фреймворка. PostgreSQL хранит
+истинный статус задачи, Redis используется только как брокер, поэтому очередь
+не заменяет постоянное хранилище.
+
+## Архитектура
+
+```text
+Браузер ── /api через Vite proxy ──> FastAPI ──> PostgreSQL
+                                       │
+                                       └──> Redis broker ──> Celery worker
+                                                                  │
+                                                                  └── PostgreSQL
+```
+
+FastAPI проверяет входные данные, сервис создаёт запись `queued` и публикует
+задачу с её UUID. Worker атомарно забирает запись, переводит её в `processing`,
+имитирует обработку 2–5 секунд и сохраняет `done` либо `failed`. Интерфейс
+обновляет список и карточку polling-запросами раз в 2,5 секунды. Frontend не
+создаёт новые задачи при polling.
+
+Основные каталоги:
+
+```text
+backend/
+├── app/
+│   ├── api/                 # HTTP endpoints
+│   ├── core/                # настройки, DB session, ошибки и логирование
+│   ├── models/              # SQLAlchemy-модели
+│   ├── repositories/        # запросы к PostgreSQL
+│   ├── schemas/             # Pydantic-контракты
+│   ├── services/            # создание и переходы состояний
+│   └── worker/              # Celery app и задачи
+├── alembic/                 # единственная начальная миграция и seed-данные
+└── tests/                   # API, состояния и worker
+frontend/
+└── src/
+    ├── components/          # форма, таблица, badge статуса
+    ├── pages/               # список и карточка
+    ├── router/              # маршруты Vue Router
+    ├── services/            # Axios и API-функции
+    ├── stores/              # Pinia
+    ├── types/               # модели API
+    └── styles/              # адаптивные стили
+scripts/test.sh              # единый запуск тестов и сборки
+docker-compose.yml           # backend, frontend, PostgreSQL, Redis, worker
+```
+
+В `requests` хранятся UUID, `title`, `description`, `status`, nullable
+`error_message`, `created_at` и `updated_at`. Составной индекс
+`(status, created_at)` поддерживает фильтрацию и сортировку по дате. В списке
+нет связанных сущностей: выполняются запрос страницы и отдельный `COUNT`, без
+N+1 загрузок.
+
+## Запуск
+
+Требуется Docker Engine с Compose plugin:
 
 ```bash
 docker compose up --build
 ```
 
-The frontend is available at `http://localhost:5173`; the API is available at
-`http://localhost:8000` and OpenAPI docs are at `http://localhost:8000/docs`.
-Compose starts PostgreSQL and Redis first, then the backend waits for both
-healthchecks, applies Alembic migrations in its entrypoint, and starts FastAPI.
-The worker and frontend start after the backend healthcheck passes. Compose
-defaults are for local development only; override them with environment
-variables or a local `.env` file. `.env.example` lists the supported variables
-and contains a local-only placeholder password, not a production secret.
+Откройте frontend: <http://localhost:5173>. REST API и OpenAPI:
+<http://localhost:8000/api/requests> и <http://localhost:8000/docs>.
 
-Run backend tests and lint:
+Compose запускает PostgreSQL и Redis с healthcheck. Backend ждёт их готовности,
+выполняет `alembic upgrade head` в entrypoint и только затем запускает FastAPI.
+Worker и frontend ждут успешного healthcheck backend. Между контейнерами
+используются адреса сервисов `db`, `redis` и `backend` в общей Compose-сети.
+Для локальной разработки с собственными значениями скопируйте `.env.example`
+в `.env` и измените переменные. Значение пароля из примера — только локальный
+placeholder, не производственный секрет.
+
+На первом запуске миграция создаёт таблицу, индекс и две демонстрационные
+записи: завершённую и неуспешную. Они позволяют сразу увидеть разные статусы.
+
+## REST API
+
+Все endpoints имеют префикс `/api`:
+
+### Создать обращение
+
+```http
+POST /api/requests
+Content-Type: application/json
+
+{
+  "title": "Не получается войти",
+  "description": "После сброса пароля вход не работает."
+}
+```
+
+Ответ `201 Created` содержит UUID, поля обращения и начальный статус `queued`.
+Пустые поля, title длиннее 200 символов или description длиннее 10 000
+символов дают `422 Unprocessable Entity`.
+
+### Список, фильтр и пагинация
+
+```http
+GET /api/requests?status=processing&limit=20&offset=0
+```
+
+`status` необязателен (`queued`, `processing`, `done`, `failed`), `limit` —
+1–100, `offset` — от 0. Результаты сортируются по `created_at DESC`, затем
+по UUID для стабильной пагинации.
+
+```json
+{
+  "items": [
+    {
+      "id": "8dc30f99-6b75-47d2-b448-90a67933b761",
+      "title": "Пример обращения",
+      "description": "Описание",
+      "status": "processing",
+      "error_message": null,
+      "created_at": "2026-12-02T10:00:00Z",
+      "updated_at": "2026-12-02T10:00:01Z"
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+### Получить карточку
+
+```http
+GET /api/requests/8dc30f99-6b75-47d2-b448-90a67933b761
+```
+
+Ответ содержит те же поля одной записи; несуществующий UUID даёт `404`.
+Недопустимый переход состояния преобразуется централизованным обработчиком в
+`409 Conflict`. Отдельного публичного endpoint для ручного изменения статуса
+нет: в этой версии переходы выполняют сервис и worker.
+
+## Retry, идемпотентность и отказы
+
+- Worker получает только ID существующей записи. Атомарный условный `UPDATE`
+  переводит `queued → processing`; при конкуренции нескольких worker только
+  один увидит успешно захваченную строку.
+- Повторная задача пропускает состояния `done` и `failed`. Для задачи,
+  повторно доставленной Redis после потери worker, разрешено повторно захватить
+  оставшееся `processing`-обращение.
+- Ошибка обработки сохраняется и логируется. Celery делает до трёх retry с
+  экспоненциальной задержкой; после последней попытки статус становится
+  `failed`.
+- Позднее подтверждение Celery и Redis visibility timeout 60 секунд позволяют
+  повторно доставить задачу после потери worker. Доставка — at-least-once, а
+  не exactly-once; внешнему побочному эффекту потребуется собственный
+  idempotency key.
+- Создание записи и публикация в Redis не входят в общую транзакцию. Если
+  отправка задачи не удалась, API сохраняет обращение как `failed` с причиной.
+  Transactional outbox не добавлялся, чтобы не усложнять тестовое решение.
+
+## Тесты и проверки
+
+Для backend-тестов нужна только изолированная in-memory SQLite БД; внешние
+сервисы, API и очередь в тестах не требуются. Полный набор backend и frontend
+проверок запускается одной командой после установки зависимостей:
+
+```bash
+python3 -m pip install -e 'backend[dev]'
+cd frontend && npm ci && cd ..
+sh scripts/test.sh
+```
+
+Или отдельно:
 
 ```bash
 cd backend
-python -m pip install -e '.[dev]'
-python -m pytest
-python -m ruff check app tests alembic
-```
+python3 -m pytest -q
+python3 -m ruff check app tests alembic
 
-Run frontend checks:
-
-```bash
-cd frontend
-npm ci
+cd ../frontend
 npm test
 npm run build
 ```
 
-## API
+Backend-тесты проверяют разрешённые переходы и конфликт `409`, retry/backoff,
+финальный `failed` с причиной, дублирующую доставку, API create/list/filter/get,
+валидацию, 404 и pagination, сверяя состояние БД. Frontend-тесты проверяют
+store, сетевую ошибку, отображение статуса и русские формы счётчика.
 
-- `POST /api/requests` creates an item with `title` and `description`.
-- `GET /api/requests?status=queued&limit=20&offset=0` returns a page, newest
-  first.
-- `GET /api/requests/{id}` returns one item.
+## Компромиссы, AI и границы сдачи
 
-Creation persists the item before publishing a Celery task. If enqueueing fails,
-the item is returned as `failed` with the error recorded. The worker claims a
-queued item atomically, simulates processing for two to five seconds, then marks
-it `done`. Failures retry up to three times with exponential backoff; exhausted
-attempts become `failed`. Late acknowledgements and Redis redelivery
-(60-second visibility timeout) allow a worker-lost task to reclaim an item left
-in `processing`.
-
-## Decisions and limitations
-
-- PostgreSQL is the source of truth; Redis is only the Celery broker.
-- The composite `(status, created_at)` index supports status filtering and
-  descending timestamp scans via a backward B-tree scan. Listing uses a separate
-  count query and one page query; there are no related collections or N+1 loads.
-- Task delivery is at-least-once. The atomic status claim prevents duplicate
-  processing under ordinary duplicate delivery: PostgreSQL serializes
-  conditional updates to the same row, and only the task changing `queued` to
-  `processing` may proceed. External side effects would need their own
-  idempotency key.
-- Persistence and Redis publication are not one transaction. A failed publish
-  is made visible as `failed`; a transactional outbox is deferred for this
-  single-process test assignment.
-- The frontend proxies `/api` to FastAPI through Vite. In Compose, the proxy
-  targets the `backend` service on the Compose network; local Vite development
-  defaults to `http://localhost:8000`.
-- No production authentication, manual retry endpoint, CI, metrics, or external
-  processing integration is included.
+- Обработка задачи демонстрационная: реальная бизнес-операция заменена
+  задержкой 2–5 секунд.
+- В этой версии нет авторизации, endpoint ручного retry и дедупликации
+  повторных HTTP POST через `Idempotency-Key`.
+- Внешняя интеграция для категоризации, CI, Prometheus-метрики и health API
+  сверх Docker healthcheck не добавлялись: это бонусы исходного задания. Их
+  сознательно отложили, чтобы сосредоточиться на обязательном end-to-end
+  сценарии.
+- AI-ассистент использовался при подготовке кода, тестов и документации.
+  Реализацию проверяли чтением итогового кода, backend/frontend-тестами,
+  Ruff, TypeScript-сборкой, проверкой миграции и локальным smoke test API,
+  worker и polling. AI-сгенерированные части не принимались без проверок.
+- В текущем окружении Docker CLI недоступен. Поэтому фактический запуск
+  `docker compose up --build` с PostgreSQL-контейнером и полная проверка
+  Compose end-to-end не подтверждены; это остаётся обязательной проверкой перед
+  сдачей из среды с Docker.
