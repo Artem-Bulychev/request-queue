@@ -991,6 +991,25 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.details-card__category {
+  padding-top: 0;
+  padding-bottom: 20px;
+}
+
+.category-chip {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  padding: 0 9px;
+  border: 1px solid #e4e9fb;
+  border-radius: 20px;
+  background: #f3f5ff;
+  color: #5368c9;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
 .failure-note {
   display: flex;
   gap: 11px;

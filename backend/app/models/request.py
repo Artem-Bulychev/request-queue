@@ -33,6 +33,7 @@ class Request(Base):
         server_default=RequestStatus.QUEUED.value,
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

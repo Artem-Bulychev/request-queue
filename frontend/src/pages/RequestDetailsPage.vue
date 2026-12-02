@@ -133,6 +133,11 @@ onBeforeUnmount(() => {
               <p class="request-description">{{ store.selectedRequest.description }}</p>
             </div>
 
+            <div v-if="store.selectedRequest.category" class="details-card__section details-card__category">
+              <div class="details-card__label">Категория</div>
+              <span class="category-chip">{{ store.selectedRequest.category }}</span>
+            </div>
+
             <div v-if="store.selectedRequest.status === 'failed' && store.selectedRequest.error_message" class="failure-note">
               <div class="failure-note__icon" aria-hidden="true">!</div>
               <div>

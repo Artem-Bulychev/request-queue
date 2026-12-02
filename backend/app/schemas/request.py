@@ -27,6 +27,7 @@ class RequestRead(BaseModel):
     description: str
     status: RequestStatus
     error_message: str | None
+    category: str | None
     created_at: datetime
     updated_at: datetime
 

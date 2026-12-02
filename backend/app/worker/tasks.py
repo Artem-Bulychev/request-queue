@@ -6,6 +6,7 @@ import uuid
 from app.core.database import SessionLocal
 from app.models.request import RequestStatus
 from app.repositories.request_repository import RequestRepository
+from app.services.categorization import categorize_request
 from app.services.request_service import RequestService
 from app.worker.celery_app import celery_app
 
@@ -38,3 +39,32 @@ def process_request(self, request_id: str) -> None:
 
         RequestService(db).transition(request, RequestStatus.DONE)
         logger.info("Request %s processed successfully", parsed_id)
+        try:
+            categorize_request_task.delay(str(parsed_id))
+        except Exception:
+            logger.exception("Could not enqueue categorization for request %s", parsed_id)
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=2,
+    name="requests.categorize",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+)
+def categorize_request_task(self, request_id: str) -> None:
+    parsed_id = uuid.UUID(request_id)
+    with SessionLocal() as db:
+        repository = RequestRepository(db)
+        request = repository.get(parsed_id)
+        if (
+            request is None
+            or request.status != RequestStatus.DONE
+            or request.category is not None
+        ):
+            logger.info("Skipping duplicate or stale categorization for request %s", parsed_id)
+            return
+
+        category = categorize_request(request.title, request.description)
+        if repository.set_category(parsed_id, category):
+            logger.info("Categorized request %s as %s", parsed_id, category)

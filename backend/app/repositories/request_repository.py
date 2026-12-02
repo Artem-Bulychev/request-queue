@@ -50,3 +50,16 @@ class RequestRepository:
             return None
         self.db.commit()
         return self.get(request_id)
+
+    def set_category(self, request_id: uuid.UUID, category: str) -> bool:
+        result = self.db.execute(
+            update(Request)
+            .where(
+                Request.id == request_id,
+                Request.status == RequestStatus.DONE,
+                Request.category.is_(None),
+            )
+            .values(category=category, updated_at=func.now())
+        )
+        self.db.commit()
+        return result.rowcount == 1

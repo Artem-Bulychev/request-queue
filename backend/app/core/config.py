@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     postgres_db: str = "request_queue"
     redis_url: str = "redis://localhost:6379/0"
     log_level: str = "INFO"
+    llm_api_key: str | None = None
+    llm_api_url: str = "https://api.openai.com/v1/chat/completions"
+    llm_model: str = "gpt-4o-mini"
+    llm_requests_per_minute: int = 30
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

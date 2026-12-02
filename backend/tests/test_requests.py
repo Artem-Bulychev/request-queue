@@ -141,6 +141,7 @@ def test_worker_processes_queued_request_and_skips_duplicate(
 
     monkeypatch.setattr(tasks, "SessionLocal", lambda: db_session)
     monkeypatch.setattr(tasks.time, "sleep", fake_processing)
+    monkeypatch.setattr(tasks.categorize_request_task, "delay", lambda _: None)
 
     run_worker_task(request_id)
     run_worker_task(request_id)
@@ -149,6 +150,28 @@ def test_worker_processes_queued_request_and_skips_duplicate(
     assert saved_request is not None
     assert saved_request.status == RequestStatus.DONE
     assert processing_calls == 1
+
+
+def test_categorization_task_persists_category_and_skips_repeat(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = Request(title="Need help", description="Cannot sign in", status=RequestStatus.DONE)
+    db_session.add(request)
+    db_session.commit()
+    request_id = str(request.id)
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(
+        tasks,
+        "categorize_request",
+        lambda _title, _description: "account",
+    )
+
+    tasks.categorize_request_task.run(request_id)
+    tasks.categorize_request_task.run(request_id)
+
+    saved_request = db_session.get(Request, request.id)
+    assert saved_request is not None
+    assert saved_request.category == "account"
 
 
 def test_worker_retries_processing_error_then_marks_failed(

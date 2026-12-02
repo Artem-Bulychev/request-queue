@@ -17,6 +17,7 @@ const request: RequestItem = {
   description: 'Не удаётся войти в аккаунт',
   status: 'queued',
   error_message: null,
+  category: null,
   created_at: '2026-12-02T10:00:00Z',
   updated_at: '2026-12-02T10:00:00Z',
 }
