@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -24,8 +24,14 @@ def list_requests(
     request_status: Annotated[RequestStatus | None, Query(alias="status")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    created_order: Literal["asc", "desc"] = "desc",
 ) -> RequestList:
-    items, total = RequestService(db).list(status=request_status, limit=limit, offset=offset)
+    items, total = RequestService(db).list(
+        status=request_status,
+        limit=limit,
+        offset=offset,
+        created_order=created_order,
+    )
     return RequestList(items=items, total=total, limit=limit, offset=offset)
 
 

@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -19,7 +20,12 @@ class RequestRepository:
         return self.db.get(Request, request_id)
 
     def list(
-        self, *, status: RequestStatus | None, limit: int, offset: int
+        self,
+        *,
+        status: RequestStatus | None,
+        limit: int,
+        offset: int,
+        created_order: Literal["asc", "desc"] = "desc",
     ) -> tuple[list[Request], int]:
         statement = select(Request)
         count_statement = select(func.count()).select_from(Request)
@@ -27,9 +33,12 @@ class RequestRepository:
             statement = statement.where(Request.status == status)
             count_statement = count_statement.where(Request.status == status)
 
+        created_at_order = (
+            Request.created_at.asc() if created_order == "asc" else Request.created_at.desc()
+        )
         items = list(
             self.db.scalars(
-                statement.order_by(Request.created_at.desc(), Request.id.desc())
+                statement.order_by(created_at_order, Request.id.desc())
                 .limit(limit)
                 .offset(offset)
             )

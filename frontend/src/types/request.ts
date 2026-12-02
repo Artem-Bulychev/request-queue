@@ -27,4 +27,5 @@ export interface RequestListParams {
   status?: RequestStatus
   limit: number
   offset: number
+  created_order: 'asc' | 'desc'
 }

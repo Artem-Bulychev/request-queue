@@ -34,7 +34,7 @@ async function refreshAndSchedule(): Promise<void> {
 }
 
 watch(
-  () => [store.statusFilter, store.offset],
+  () => [store.statusFilter, store.offset, store.createdOrder],
   async () => {
     if (pollTimer) clearTimeout(pollTimer)
     await store.loadList()
@@ -178,11 +178,12 @@ onBeforeUnmount(() => {
               :page-count="store.pageCount"
               :total="store.total"
               :is-filtered="Boolean(store.statusFilter)"
+              :created-order="store.createdOrder"
               @open="(id) => router.push({ name: 'request-details', params: { id } })"
               @page-change="store.setPage"
+              @sort-toggle="store.toggleCreatedOrder"
             />
           </div>
-          <p class="sort-caption">Сначала новые <span aria-hidden="true">↓</span></p>
         </section>
       </div>
     </section>

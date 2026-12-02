@@ -1,5 +1,6 @@
 import logging
 import uuid
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
@@ -53,9 +54,19 @@ class RequestService:
         return request
 
     def list(
-        self, *, status: RequestStatus | None, limit: int, offset: int
+        self,
+        *,
+        status: RequestStatus | None,
+        limit: int,
+        offset: int,
+        created_order: Literal["asc", "desc"] = "desc",
     ) -> tuple[list[Request], int]:
-        return self.repository.list(status=status, limit=limit, offset=offset)
+        return self.repository.list(
+            status=status,
+            limit=limit,
+            offset=offset,
+            created_order=created_order,
+        )
 
     def transition(
         self,

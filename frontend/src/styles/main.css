@@ -597,12 +597,27 @@ h3 {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sort-heading:hover {
+  color: #4b63d5;
 }
 
 .sort-heading svg {
   width: 13px;
   height: 13px;
   color: #a0aaba;
+  transition: transform 120ms ease;
+}
+
+.sort-heading__icon--ascending {
+  transform: rotate(180deg);
 }
 
 .request-row {
@@ -839,18 +854,6 @@ h3 {
   min-width: 33px;
   color: #718096;
   text-align: center;
-}
-
-.sort-caption {
-  margin: 9px 0 0;
-  color: #9aa5b3;
-  font-size: 9px;
-  text-align: right;
-}
-
-.sort-caption span {
-  color: #77869a;
-  font-weight: 700;
 }
 
 .inline-alert {

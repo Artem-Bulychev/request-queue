@@ -23,6 +23,7 @@ export const useRequestsStore = defineStore('requests', {
     limit: PAGE_SIZE,
     offset: 0,
     statusFilter: '' as RequestStatus | '',
+    createdOrder: 'desc' as 'asc' | 'desc',
     listLoading: false,
     listRefreshing: false,
     listError: '',
@@ -53,6 +54,7 @@ export const useRequestsStore = defineStore('requests', {
       const params: RequestListParams = {
         limit: this.limit,
         offset: this.offset,
+        created_order: this.createdOrder,
         ...(this.statusFilter ? { status: this.statusFilter } : {}),
       }
 
@@ -108,6 +110,10 @@ export const useRequestsStore = defineStore('requests', {
     },
     setStatusFilter(value: RequestStatus | ''): void {
       this.statusFilter = value
+      this.offset = 0
+    },
+    toggleCreatedOrder(): void {
+      this.createdOrder = this.createdOrder === 'desc' ? 'asc' : 'desc'
       this.offset = 0
     },
     setPage(page: number): void {

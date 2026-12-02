@@ -128,12 +128,13 @@ Content-Type: application/json
 ### Список, фильтр и пагинация
 
 ```http
-GET /api/requests?status=processing&limit=20&offset=0
+GET /api/requests?status=processing&limit=20&offset=0&created_order=desc
 ```
 
 `status` необязателен (`queued`, `processing`, `done`, `failed`), `limit` —
-1–100, `offset` — от 0. Результаты сортируются по `created_at DESC`, затем
-по UUID для стабильной пагинации.
+1–100, `offset` — от 0. `created_order` принимает `desc` (по умолчанию) или
+`asc`; при одинаковой дате порядок стабилизируется по UUID. Заголовок «Дата
+создания» переключает направление сортировки.
 
 ```json
 {

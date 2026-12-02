@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from celery.exceptions import Retry
@@ -306,6 +307,33 @@ def test_request_api_filter_and_paginate_results(
     assert done_requests.status_code == 200
     assert done_requests.json()["total"] == 1
     assert done_requests.json()["items"][0]["id"] == request_ids[0]
+
+
+def test_request_api_sorts_by_creation_date_in_both_directions(
+    client, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks.process_request, "delay", lambda _: None)
+    dates = [
+        datetime(2026, 12, day, tzinfo=UTC)
+        for day in (1, 2, 3)
+    ]
+    requests = [
+        Request(title=f"Request {day}", description="Sort test", created_at=created_at)
+        for day, created_at in enumerate(dates, start=1)
+    ]
+    db_session.add_all(requests)
+    db_session.commit()
+    expected_ids = [str(request.id) for request in requests]
+
+    newest_first = client.get("/api/requests", params={"created_order": "desc"})
+    oldest_first = client.get("/api/requests", params={"created_order": "asc"})
+    invalid_order = client.get("/api/requests", params={"created_order": "random"})
+
+    assert newest_first.status_code == 200
+    assert [item["id"] for item in newest_first.json()["items"]] == expected_ids[::-1]
+    assert oldest_first.status_code == 200
+    assert [item["id"] for item in oldest_first.json()["items"]] == expected_ids
+    assert invalid_order.status_code == 422
 
 
 def test_request_api_rejects_blank_title(client) -> None:

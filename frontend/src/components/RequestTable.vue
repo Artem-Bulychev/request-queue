@@ -10,11 +10,13 @@ defineProps<{
   pageCount: number
   total: number
   isFiltered: boolean
+  createdOrder: 'asc' | 'desc'
 }>()
 
 const emit = defineEmits<{
   open: [id: string]
   pageChange: [page: number]
+  sortToggle: []
 }>()
 </script>
 
@@ -42,13 +44,23 @@ const emit = defineEmits<{
           <tr>
             <th>Обращение</th>
             <th>Статус</th>
-            <th>
-              <span class="sort-heading">
+            <th :aria-sort="createdOrder === 'desc' ? 'descending' : 'ascending'">
+              <button
+                class="sort-heading"
+                type="button"
+                :aria-label="`Дата создания: ${createdOrder === 'desc' ? 'сначала новые' : 'сначала старые'}`"
+                @click="emit('sortToggle')"
+              >
                 Дата создания
-                <svg viewBox="0 0 16 16" fill="none" aria-label="Сначала новые">
-                  <path d="m4 10 4-4 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                  :class="{ 'sort-heading__icon--ascending': createdOrder === 'asc' }"
+                >
+                  <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
-              </span>
+              </button>
             </th>
             <th><span class="sr-only">Действие</span></th>
           </tr>

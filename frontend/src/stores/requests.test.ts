@@ -41,9 +41,28 @@ describe('requests store', () => {
 
     await store.loadList()
 
-    expect(fetchRequests).toHaveBeenCalledWith({ status: 'queued', limit: 10, offset: 0 })
+    expect(fetchRequests).toHaveBeenCalledWith({
+      status: 'queued',
+      limit: 10,
+      offset: 0,
+      created_order: 'desc',
+    })
     expect(store.items).toEqual([request])
     expect(store.total).toBe(1)
+  })
+
+  it('toggles creation date order and reloads in ascending order', async () => {
+    vi.mocked(fetchRequests).mockResolvedValue(page)
+    const store = useRequestsStore()
+
+    store.toggleCreatedOrder()
+    await store.loadList()
+
+    expect(fetchRequests).toHaveBeenCalledWith({
+      limit: 10,
+      offset: 0,
+      created_order: 'asc',
+    })
   })
 
   it('creates a request and refreshes the list', async () => {
